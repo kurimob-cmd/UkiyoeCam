@@ -1,0 +1,255 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<title>Ukiyo-e Camera — your photo, but it's 1831</title>
+<meta name="description" content="Turn any photo into a Japanese woodblock print (ukiyo-e) in your browser. Indigo, vermilion, sumi outlines, red seal. Shareable by URL, no sign-up.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Yuji+Syuku&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;font-family:Georgia,serif;background:#ece2cc;color:#2b2620;display:flex;flex-direction:column;align-items:center;padding:14px 8px 30px;min-height:100dvh}
+h1{font-family:"Yuji Syuku",serif;font-size:28px;margin:4px 0 2px}
+.sub{font-size:13px;color:#7a6f5c;margin-bottom:12px;text-align:center}
+.panel{background:#f7f0dc;border:1px solid #d8c9a3;border-radius:14px;padding:12px;width:min(96vw,600px);box-shadow:0 4px 18px #0002}
+canvas{width:100%;height:auto;display:block;border-radius:6px;background:#f4ead2}
+video{display:none}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;align-items:center}
+button{font-family:inherit;font-weight:bold;background:#2e4057;color:#fff;border:0;border-radius:9px;padding:11px 15px;cursor:pointer;font-size:14px}
+button:active{transform:translateY(1px)}
+#shootBtn{background:#b83a2e;font-size:16px}
+label{font-size:12px;color:#5c5340;display:flex;align-items:center;gap:6px}
+input[type=range]{accent-color:#b83a2e}
+#shareUrl{width:100%;margin-top:10px;background:#ece2cc;color:#7a6f5c;border:1px solid #d8c9a3;border-radius:6px;padding:8px;font-size:11px;font-family:monospace}
+#msg{min-height:18px;font-size:12px;color:#b83a2e;margin-top:6px;text-align:center}
+footer{font-size:11px;color:#a2947a;margin-top:14px;text-align:center}
+</style>
+</head>
+<body>
+<h1>🌊 UKIYO-E CAMERA</h1>
+<div class="sub">Your photo, but it's 1831 — woodblock print filter, shareable by URL</div>
+<div class="panel">
+  <canvas id="cv" width="640" height="520"></canvas>
+  <video id="video" playsinline muted></video>
+  <div class="controls">
+    <button id="shootBtn">📷 SHOOT</button>
+    <button id="flipBtn">🔄 FLIP</button>
+    <button id="loadBtn">🖼 LOAD PHOTO</button>
+    <input type="file" id="file" accept="image/*" hidden>
+  </div>
+  <div class="controls">
+    <label>PALETTE <select id="palette">
+      <option value="0">HOKUSAI BLUE</option><option value="1">HIROSHIGE</option><option value="2">SEPIA SCROLL</option>
+    </select></label>
+    <label>OUTLINE <input type="range" id="outline" min="0" max="100" value="55"></label>
+    <label>CONTRAST <input type="range" id="contrast" min="50" max="180" value="115"></label>
+  </div>
+  <div class="controls">
+    <button id="pngBtn">⬇ PNG</button>
+    <button id="shareBtn">🔗 COPY SHARE URL</button>
+    <button id="xBtn">SHARE ON X</button>
+  </div>
+  <input id="shareUrl" readonly>
+  <div id="msg"></div>
+</div>
+<footer>100% client-side · photos never leave your device · no sign-up</footer>
+<script>
+"use strict";
+const W=640,H=520, IW=128,IH=104; // internal quantized size for URL sharing
+const PALETTES=[
+ // Hokusai: indigo family + vermilion + ochre + cream + sumi
+ [[244,234,210],[214,196,150],[140,170,190],[70,110,160],[35,70,130],[20,40,90],[200,80,50],[230,160,60],[90,130,90],[40,36,32]],
+ // Hiroshige: softer greens/pinks
+ [[246,238,220],[232,200,180],[180,200,170],[110,160,150],[70,120,130],[45,80,100],[215,120,110],[240,190,120],[130,160,110],[50,45,40]],
+ // Sepia scroll
+ [[242,230,205],[220,198,160],[190,160,115],[155,120,80],[115,85,55],[80,58,38],[170,90,60],[205,165,95],[130,125,85],[45,38,30]],
+];
+const cv=document.getElementById("cv"),ctx=cv.getContext("2d");
+const video=document.getElementById("video");
+let stream=null,facing="environment",source=null,quantized=null;
+
+function nearest(pal,r,g,b){
+  let best=0,bd=1e12;
+  pal.forEach((c,i)=>{const d=(r-c[0])**2+(g-c[1])**2+(b-c[2])**2;if(d<bd){bd=d;best=i;}});
+  return best;
+}
+function process(img){
+  const pal=PALETTES[+document.getElementById("palette").value];
+  const contrast=+document.getElementById("contrast").value/100;
+  const outline=+document.getElementById("outline").value/100;
+  const off=document.createElement("canvas");off.width=IW;off.height=IH;
+  const octx=off.getContext("2d");
+  // cover-crop
+  const scale=Math.max(IW/img.width,IH/img.height);
+  const dw=img.width*scale,dh=img.height*scale;
+  octx.drawImage(img,(IW-dw)/2,(IH-dh)/2,dw,dh);
+  const data=octx.getImageData(0,0,IW,IH).data;
+  const gray=new Float32Array(IW*IH);
+  quantized=new Uint8Array(IW*IH);
+  for(let i=0;i<IW*IH;i++){
+    let r=data[i*4],g=data[i*4+1],b=data[i*4+2];
+    r=Math.min(255,Math.max(0,(r-128)*contrast+128));
+    g=Math.min(255,Math.max(0,(g-128)*contrast+128));
+    b=Math.min(255,Math.max(0,(b-128)*contrast+128));
+    gray[i]=0.299*r+0.587*g+0.114*b;
+    quantized[i]=nearest(pal,r,g,b);
+  }
+  // sumi outline via gradient
+  if(outline>0){
+    const ink=pal.length-1;
+    const copy=Uint8Array.from(quantized);
+    for(let y=1;y<IH-1;y++)for(let x=1;x<IW-1;x++){
+      const i=y*IW+x;
+      const gx=gray[i+1]-gray[i-1],gy=gray[i+IW]-gray[i-IW];
+      if(Math.hypot(gx,gy)>90-70*outline) copy[i]=ink;
+    }
+    quantized=copy;
+  }
+  draw();
+}
+function draw(){
+  const pal=PALETTES[+document.getElementById("palette").value];
+  // paper
+  ctx.fillStyle="#f4ead2";ctx.fillRect(0,0,W,H);
+  if(quantized){
+    const off=document.createElement("canvas");off.width=IW;off.height=IH;
+    const octx=off.getContext("2d");
+    const img=octx.createImageData(IW,IH);
+    for(let i=0;i<IW*IH;i++){
+      const c=pal[quantized[i]];
+      img.data[i*4]=c[0];img.data[i*4+1]=c[1];img.data[i*4+2]=c[2];img.data[i*4+3]=255;
+    }
+    octx.putImageData(img,0,0);
+    ctx.imageSmoothingEnabled=false;
+    ctx.drawImage(off,28,28,W-56,H-56);
+    ctx.imageSmoothingEnabled=true;
+  }
+  // paper grain
+  ctx.fillStyle="rgba(120,95,60,0.05)";
+  for(let i=0;i<500;i++)ctx.fillRect(Math.random()*W,Math.random()*H,2,2);
+  // frame
+  ctx.strokeStyle="#2b2620";ctx.lineWidth=5;ctx.strokeRect(20,20,W-40,H-40);
+  ctx.lineWidth=1.5;ctx.strokeRect(28,28,W-56,H-56);
+  // wave motif bottom-left
+  ctx.strokeStyle="#234682";ctx.lineWidth=4;
+  for(let r=0;r<3;r++){
+    ctx.beginPath();
+    for(let x=0;x<=150;x+=6){
+      const y=H-52+r*12+Math.sin(x/18+r)*6;
+      x===0?ctx.moveTo(36+x,y):ctx.lineTo(36+x,y);
+    }
+    ctx.stroke();
+  }
+  // title cartouche top-right
+  ctx.fillStyle="#f7f0dc";ctx.fillRect(W-92,36,52,150);
+  ctx.strokeStyle="#2b2620";ctx.lineWidth=2.5;ctx.strokeRect(W-92,36,52,150);
+  ctx.fillStyle="#2b2620";ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.font='34px "Yuji Syuku",serif';
+  "浮世絵".split("").forEach((ch,i)=>ctx.fillText(ch,W-66,68+i*44));
+  // red seal bottom-right
+  ctx.save();ctx.translate(W-66,H-66);ctx.rotate(-0.05);
+  ctx.fillStyle="#b83a2e";
+  ctx.beginPath();ctx.roundRect(-26,-26,52,52,8);ctx.fill();
+  ctx.fillStyle="#f7f0dc";ctx.font='30px "Yuji Syuku",serif';
+  ctx.fillText("写",0,2);
+  ctx.restore();
+  document.getElementById("shareUrl").value=quantized?shareURL():"";
+}
+function demoScene(){
+  const c=document.createElement("canvas");c.width=512;c.height=416;
+  const x=c.getContext("2d");
+  const grad=x.createLinearGradient(0,0,0,416);
+  grad.addColorStop(0,"#cfe0ea");grad.addColorStop(0.55,"#f2e3c2");grad.addColorStop(1,"#7fa8c9");
+  x.fillStyle=grad;x.fillRect(0,0,512,416);
+  x.fillStyle="#d94f30";x.beginPath();x.arc(400,90,42,0,7);x.fill(); // sun
+  x.fillStyle="#33506e"; // Mt Fuji
+  x.beginPath();x.moveTo(60,300);x.lineTo(230,110);x.lineTo(400,300);x.closePath();x.fill();
+  x.fillStyle="#ffffff";
+  x.beginPath();x.moveTo(190,158);x.lineTo(230,110);x.lineTo(270,158);x.lineTo(248,146);x.lineTo(230,160);x.lineTo(212,146);x.closePath();x.fill();
+  x.fillStyle="#234682"; // sea waves
+  for(let r=0;r<4;r++){x.beginPath();
+    for(let px=0;px<=512;px+=8){const y=320+r*24+Math.sin(px/26+r*1.7)*9;px===0?x.moveTo(px,y):x.lineTo(px,y);}
+    x.lineTo(512,416);x.lineTo(0,416);x.closePath();x.globalAlpha=0.55;x.fill();x.globalAlpha=1;}
+  source=c;process(c);
+}
+/* share: palette idx 4bit packed + RLE */
+function pack(){
+  if(!quantized)return "";
+  const bytes=[+document.getElementById("palette").value];
+  let i=0;
+  while(i<quantized.length){
+    let run=1;while(i+run<quantized.length&&quantized[i+run]===quantized[i]&&run<15)run++;
+    bytes.push((run<<4)|quantized[i]);i+=run;
+  }
+  let bin="";bytes.forEach(b=>bin+=String.fromCharCode(b));
+  return btoa(bin).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+}
+function unpack(str){
+  try{
+    const bin=atob(str.replace(/-/g,"+").replace(/_/g,"/"));
+    const bytes=[...bin].map(c=>c.charCodeAt(0));
+    document.getElementById("palette").value=bytes[0]%3;
+    quantized=new Uint8Array(IW*IH);
+    let pos=0;
+    for(let i=1;i<bytes.length&&pos<IW*IH;i++){
+      const run=bytes[i]>>4,val=bytes[i]&15;
+      for(let k=0;k<run&&pos<IW*IH;k++)quantized[pos++]=val;
+    }
+    return pos>=IW*IH*0.9;
+  }catch(e){return false;}
+}
+function shareURL(){return location.origin+location.pathname+"#"+pack();}
+async function startCamera(){
+  try{
+    if(stream)stream.getTracks().forEach(t=>t.stop());
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:facing},audio:false});
+    video.srcObject=stream;await video.play();
+    return true;
+  }catch(e){
+    document.getElementById("msg").textContent="Camera unavailable — load a photo instead.";
+    return false;
+  }
+}
+document.getElementById("shootBtn").onclick=async()=>{
+  if(!stream){ if(await startCamera()) document.getElementById("msg").textContent="Camera on — tap SHOOT again."; return; }
+  const c=document.createElement("canvas");c.width=video.videoWidth;c.height=video.videoHeight;
+  c.getContext("2d").drawImage(video,0,0);
+  source=c;process(c);
+  document.getElementById("msg").textContent="Printed! 🖼";
+};
+document.getElementById("flipBtn").onclick=async()=>{
+  facing=facing==="environment"?"user":"environment";
+  if(stream)await startCamera();
+};
+document.getElementById("loadBtn").onclick=()=>document.getElementById("file").click();
+document.getElementById("file").onchange=e=>{
+  const f=e.target.files[0];if(!f)return;
+  const img=new Image();
+  img.onload=()=>{source=img;process(img);};
+  img.src=URL.createObjectURL(f);
+};
+["palette","outline","contrast"].forEach(id=>{
+  document.getElementById(id).oninput=()=>{ if(source)process(source); else draw(); };
+});
+document.getElementById("pngBtn").onclick=()=>{
+  const a=document.createElement("a");a.download="ukiyoe.png";a.href=cv.toDataURL("image/png");a.click();
+};
+document.getElementById("shareBtn").onclick=async()=>{
+  history.replaceState(null,"","#"+pack());
+  try{await navigator.clipboard.writeText(shareURL());document.getElementById("msg").textContent="Copied! The link IS the print.";}
+  catch(e){document.getElementById("shareUrl").select();}
+};
+document.getElementById("xBtn").onclick=()=>{
+  const text="My photo, but it's 1831 🌊 Ukiyo-e Camera turns photos into woodblock prints — and the print fits inside the URL.";
+  window.open("https://twitter.com/intent/tweet?text="+encodeURIComponent(text)+"&url="+encodeURIComponent(shareURL()),"_blank");
+};
+if(location.hash.length>1&&unpack(location.hash.slice(1))){
+  draw();document.getElementById("msg").textContent="Loaded a shared print 🌊";
+}else demoScene();
+if(document.fonts&&document.fonts.load)document.fonts.load('34px "Yuji Syuku"').then(draw).catch(()=>{});
+</script>
+<!-- Cloudflare Web Analytics --><script type='module' src='https://static.cloudflareinsights.com/beacon.min.js' data-cf-beacon='{"token": "6eab04615e0d4e8c944a2d7a89e90d4f"}'></script>
+</body>
+</html>
