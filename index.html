@@ -205,7 +205,8 @@ function unpack(str){
     return pos>=IW*IH*0.9;
   }catch(e){return false;}
 }
-function shareURL(){return location.origin+location.pathname+"#"+pack();}
+const SHARE_BASE=/(^|\.)itch\.(io|zone)$/.test(location.hostname)?"https://kurimob-cmd.github.io/UkiyoeCam/":location.origin+location.pathname;/* itch iframe: share links point to GitHub Pages */
+function shareURL(){return SHARE_BASE+"#"+pack();}
 async function startCamera(){
   try{
     if(stream)stream.getTracks().forEach(t=>t.stop());
