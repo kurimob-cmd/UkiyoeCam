@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Ukiyo-e Camera — your photo, but it's 1831</title>
 <meta property="og:title" content="Ukiyo-e Camera — your photo, but it&#x27;s 1831">
 <meta property="og:description" content="Turn any photo into a Japanese woodblock print (ukiyo-e) in your browser. Indigo, vermilion, sumi outlines, red seal. Shareable by URL, no sign-up.">
@@ -17,7 +17,7 @@
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;font-family:Georgia,serif;background:#ece2cc;color:#2b2620;display:flex;flex-direction:column;align-items:center;padding:14px 8px 30px;min-height:100dvh}
 h1{font-family:"Yuji Syuku",serif;font-size:28px;margin:4px 0 2px}
-.sub{font-size:13px;color:#7a6f5c;margin-bottom:12px;text-align:center}
+.sub{font-size:13px;color:#655a48;margin-bottom:12px;text-align:center}
 .panel{background:#f7f0dc;border:1px solid #d8c9a3;border-radius:14px;padding:12px;width:min(96vw,600px);box-shadow:0 4px 18px #0002}
 canvas{width:100%;height:auto;display:block;border-radius:6px;background:#f4ead2}
 video{display:none}
@@ -25,18 +25,26 @@ video{display:none}
 button{font-family:inherit;font-weight:bold;background:#2e4057;color:#fff;border:0;border-radius:9px;padding:11px 15px;cursor:pointer;font-size:14px}
 button:active{transform:translateY(1px)}
 #shootBtn{background:#b83a2e;font-size:16px}
-label{font-size:12px;color:#5c5340;display:flex;align-items:center;gap:6px}
+label{font-size:12.5px;color:#5c5340;display:flex;align-items:center;gap:6px}
 input[type=range]{accent-color:#b83a2e}
-#shareUrl{width:100%;margin-top:10px;background:#ece2cc;color:#7a6f5c;border:1px solid #d8c9a3;border-radius:6px;padding:8px;font-size:11px;font-family:monospace}
-#msg{min-height:18px;font-size:12px;color:#b83a2e;margin-top:6px;text-align:center}
-footer{font-size:11px;color:#a2947a;margin-top:14px;text-align:center}
+#shareUrl{width:100%;margin-top:10px;background:#ece2cc;color:#655a48;border:1px solid #d8c9a3;border-radius:6px;padding:8px;font-size:12.5px;font-family:monospace}
+#msg{min-height:18px;font-size:12.5px;color:#b83a2e;margin-top:6px;text-align:center}
+footer{font-size:12.5px;color:#66573f;margin-top:14px;text-align:center}
+
+:focus-visible{outline:3px solid #b83a2e;outline-offset:2px}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+button{min-height:44px}
+select{font-size:16px;min-height:44px}
+input[type=range]{min-height:44px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}}
+#shareUrl{min-height:44px}
 </style>
 </head>
 <body>
 <h1>🌊 UKIYO-E CAMERA</h1>
 <div class="sub">Your photo, but it's 1831 — woodblock print filter, shareable by URL</div>
 <div class="panel">
-  <canvas id="cv" width="640" height="520"></canvas>
+  <canvas id="cv" width="640" height="520" role="img" aria-label="Ukiyo-e style photo preview"></canvas>
   <video id="video" playsinline muted></video>
   <div class="controls">
     <button id="shootBtn">📷 SHOOT</button>
@@ -56,8 +64,8 @@ footer{font-size:11px;color:#a2947a;margin-top:14px;text-align:center}
     <button id="shareBtn">🔗 COPY SHARE URL</button>
     <button id="xBtn">SHARE ON X</button>
   </div>
-  <input id="shareUrl" readonly>
-  <div id="msg"></div>
+  <input id="shareUrl" readonly aria-label="Share URL">
+  <div id="msg" aria-live="polite"></div>
 </div>
 <footer>100% client-side · photos never leave your device · no sign-up</footer>
 <script>
